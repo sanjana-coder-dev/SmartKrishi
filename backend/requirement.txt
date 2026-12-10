@@ -1,0 +1,13 @@
+
+fastapi
+uvicorn[standard]
+sqlalchemy
+pydantic
+pydantic[email]
+python-multipart
+httpx
+python-dotenv
+python-jose[cryptography]
+email-validator
+Pillow
+feedparser

@@ -4,25 +4,30 @@
 # --------------------------------------------------
 
 from dotenv import load_dotenv
-
 load_dotenv()
-
 
 # --------------------------------------------------
 # 2. IMPORTS
 # --------------------------------------------------
 
-from fastapi import FastAPI, Depends, HTTPException, status
+from pathlib import Path
+
+from fastapi import (
+    FastAPI,
+    Depends,
+    HTTPException
+)
+
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse
 
 from sqlalchemy.orm import Session
 from sqlalchemy import text
 
-from jose import JWTError
-
 # Database
-from database import engine, SessionLocal, Base, get_db
+from database import engine, Base, get_db
 
 # Database model
 from models import Farmer
@@ -49,7 +54,15 @@ from scheme_updates import router as scheme_updates_router
 
 
 # --------------------------------------------------
-# 3. CREATE FASTAPI APPLICATION
+# 3. PATH CONFIGURATION
+# --------------------------------------------------
+
+BASE_DIR = Path(__file__).resolve().parent
+FRONTEND_DIST = BASE_DIR.parent / "frontend" / "dist"
+
+
+# --------------------------------------------------
+# 4. CREATE FASTAPI APPLICATION
 # --------------------------------------------------
 
 app = FastAPI(
@@ -60,7 +73,7 @@ app = FastAPI(
 
 
 # --------------------------------------------------
-# 4. CORS CONFIGURATION
+# 5. CORS CONFIGURATION
 # --------------------------------------------------
 
 app.add_middleware(
@@ -76,21 +89,21 @@ app.add_middleware(
 
 
 # --------------------------------------------------
-# 5. CREATE DATABASE TABLES
+# 6. CREATE DATABASE TABLES
 # --------------------------------------------------
 
 Base.metadata.create_all(bind=engine)
 
 
 # --------------------------------------------------
-# 6. AUTHENTICATION CONFIGURATION
+# 7. AUTHENTICATION CONFIGURATION
 # --------------------------------------------------
 
 security = HTTPBearer()
 
 
 # --------------------------------------------------
-# 7. GET CURRENT LOGGED-IN FARMER
+# 8. GET CURRENT LOGGED-IN FARMER
 # --------------------------------------------------
 
 def get_current_farmer(
@@ -100,30 +113,35 @@ def get_current_farmer(
 
     token = credentials.credentials
 
-    try:
-        payload = verify_access_token(token)
+    payload = verify_access_token(token)
 
-        farmer_id = payload.get("sub")
+    if not isinstance(payload, dict):
 
-        if farmer_id is None:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid authentication token"
-            )
-
-    except (JWTError, ValueError, TypeError):
         raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
+            status_code=401,
             detail="Invalid or expired token"
         )
 
+    farmer_id = payload.get("sub")
+
+    try:
+        farmer_id = int(farmer_id)
+
+    except (ValueError, TypeError):
+
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid authentication token"
+        )
+
     farmer = db.query(Farmer).filter(
-        Farmer.id == int(farmer_id)
+        Farmer.id == farmer_id
     ).first()
 
     if farmer is None:
+
         raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
+            status_code=401,
             detail="Farmer account not found"
         )
 
@@ -131,7 +149,7 @@ def get_current_farmer(
 
 
 # --------------------------------------------------
-# 8. FARMER RESPONSE HELPER
+# 9. FARMER RESPONSE HELPER
 # --------------------------------------------------
 
 def farmer_details(farmer: Farmer):
@@ -146,10 +164,11 @@ def farmer_details(farmer: Farmer):
 
 
 # --------------------------------------------------
-# 9. HOME ROUTE
+# 10. HOME ROUTE
 # --------------------------------------------------
 
-@app.get("/")
+@app.get("/api")
+@app.get("/api/")
 def home():
 
     return {
@@ -160,10 +179,11 @@ def home():
 
 
 # --------------------------------------------------
-# 10. HEALTH CHECK
+# 11. HEALTH CHECK
 # --------------------------------------------------
 
 @app.get("/health")
+@app.get("/api/health")
 def health_check():
 
     return {
@@ -173,23 +193,24 @@ def health_check():
 
 
 # --------------------------------------------------
-# 11. DATABASE STATUS
+# 12. DATABASE STATUS
 # --------------------------------------------------
 
 @app.get("/database-status")
-def database_status(
-    db: Session = Depends(get_db)
-):
+@app.get("/api/database-status")
+def database_status(db: Session = Depends(get_db)):
 
     try:
+
         db.execute(text("SELECT 1"))
 
         return {
             "status": "success",
-            "message": "SQLite database connected successfully"
+            "message": "Database connected successfully"
         }
 
     except Exception:
+
         raise HTTPException(
             status_code=500,
             detail="Database connection failed"
@@ -197,20 +218,24 @@ def database_status(
 
 
 # --------------------------------------------------
-# 12. FARMER REGISTRATION
+# 13. FARMER REGISTRATION
 # --------------------------------------------------
 
+@app.post("/api/register")
 @app.post("/register")
 def register_farmer(
     data: FarmerRegister,
     db: Session = Depends(get_db)
 ):
 
+    email = data.email.strip().lower()
+
     existing_farmer = db.query(Farmer).filter(
-        Farmer.email == data.email.strip().lower()
+        Farmer.email == email
     ).first()
 
     if existing_farmer:
+
         raise HTTPException(
             status_code=400,
             detail="Email is already registered"
@@ -220,18 +245,20 @@ def register_farmer(
 
     new_farmer = Farmer(
         full_name=data.full_name.strip(),
-        email=data.email.strip().lower(),
+        email=email,
         hashed_password=hashed_password,
         district=data.district.strip(),
         preferred_language=data.preferred_language
     )
 
     try:
+
         db.add(new_farmer)
         db.commit()
         db.refresh(new_farmer)
 
     except Exception:
+
         db.rollback()
 
         raise HTTPException(
@@ -246,20 +273,24 @@ def register_farmer(
 
 
 # --------------------------------------------------
-# 13. FARMER LOGIN
+# 14. FARMER LOGIN
 # --------------------------------------------------
 
+@app.post("/api/login")
 @app.post("/login")
 def login_farmer(
     data: FarmerLogin,
     db: Session = Depends(get_db)
 ):
 
+    email = data.email.strip().lower()
+
     farmer = db.query(Farmer).filter(
-        Farmer.email == data.email.strip().lower()
+        Farmer.email == email
     ).first()
 
     if farmer is None:
+
         raise HTTPException(
             status_code=401,
             detail="Invalid email or password"
@@ -271,6 +302,7 @@ def login_farmer(
     )
 
     if not password_correct:
+
         raise HTTPException(
             status_code=401,
             detail="Invalid email or password"
@@ -291,9 +323,10 @@ def login_farmer(
 
 
 # --------------------------------------------------
-# 14. GET LOGGED-IN FARMER PROFILE
+# 15. GET FARMER PROFILE
 # --------------------------------------------------
 
+@app.get("/api/me")
 @app.get("/me")
 def get_my_profile(
     farmer: Farmer = Depends(get_current_farmer)
@@ -303,9 +336,10 @@ def get_my_profile(
 
 
 # --------------------------------------------------
-# 15. UPDATE FARMER PROFILE
+# 16. UPDATE FARMER PROFILE
 # --------------------------------------------------
 
+@app.put("/api/profile")
 @app.put("/profile")
 def update_profile(
     data: FarmerProfileUpdate,
@@ -320,20 +354,15 @@ def update_profile(
         farmer.district = data.district.strip()
 
     if data.preferred_language is not None:
-
-        if data.preferred_language not in ["en", "kn"]:
-            raise HTTPException(
-                status_code=400,
-                detail="Language must be en or kn"
-            )
-
         farmer.preferred_language = data.preferred_language
 
     try:
+
         db.commit()
         db.refresh(farmer)
 
     except Exception:
+
         db.rollback()
 
         raise HTTPException(
@@ -348,9 +377,10 @@ def update_profile(
 
 
 # --------------------------------------------------
-# 16. FARMER LOGOUT
+# 17. FARMER LOGOUT
 # --------------------------------------------------
 
+@app.post("/api/logout")
 @app.post("/logout")
 def logout_farmer(
     farmer: Farmer = Depends(get_current_farmer)
@@ -363,16 +393,71 @@ def logout_farmer(
 
 
 # --------------------------------------------------
-# 17. REGISTER FEATURE ROUTERS
+# 18. REGISTER FEATURE ROUTERS
 # --------------------------------------------------
 
-app.include_router(soil_analysis_router)
-app.include_router(market_prices_router)
-app.include_router(scheme_updates_router)
+app.include_router(
+    soil_analysis_router,
+    prefix="/api"
+)
+
+app.include_router(
+    market_prices_router,
+    prefix="/api"
+)
+
+app.include_router(
+    scheme_updates_router,
+    prefix="/api"
+)
 
 
 # --------------------------------------------------
-# 18. STARTUP MESSAGE
+# 19. SERVE REACT FRONTEND
+# --------------------------------------------------
+
+if FRONTEND_DIST.exists():
+
+    assets_dir = FRONTEND_DIST / "assets"
+
+    if assets_dir.exists():
+
+        app.mount(
+            "/assets",
+            StaticFiles(directory=str(assets_dir)),
+            name="assets"
+        )
+
+    @app.get("/{full_path:path}")
+    async def serve_frontend(full_path: str):
+
+        # Do not return React HTML for unknown API requests.
+        if full_path.startswith("api/") or full_path == "api":
+            raise HTTPException(
+                status_code=404,
+                detail="API endpoint not found"
+            )
+
+        requested_file = FRONTEND_DIST / full_path
+
+        if requested_file.is_file():
+
+            return FileResponse(requested_file)
+
+        index_file = FRONTEND_DIST / "index.html"
+
+        if index_file.exists():
+
+            return FileResponse(index_file)
+
+        raise HTTPException(
+            status_code=404,
+            detail="Frontend build not found"
+        )
+
+
+# --------------------------------------------------
+# 20. STARTUP MESSAGE
 # --------------------------------------------------
 
 @app.on_event("startup")
@@ -382,8 +467,8 @@ def startup_event():
     print("SmartKrishi Backend Started")
     print("Database: SQLite")
     print("Authentication: JWT")
-    print("Crop Recommendation: Enabled")
     print("Soil Analysis: Enabled")
     print("Market Prices: Enabled")
-    print("Government Scheme Updates: Enabled")
+    print("Government Schemes: Enabled")
+    print("React Frontend: Checked")
     print("-----------------------------------")
