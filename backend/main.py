@@ -1,14 +1,15 @@
 
 # --------------------------------------------------
-# 1. LOAD ENVIRONMENT VARIABLES
+# SMARTKRISHI - MAIN BACKEND APPLICATION
 # --------------------------------------------------
+
+# 1. LOAD ENVIRONMENT VARIABLES
 
 from dotenv import load_dotenv
 load_dotenv()
 
-# --------------------------------------------------
+
 # 2. IMPORTS
-# --------------------------------------------------
 
 from pathlib import Path
 
@@ -53,28 +54,22 @@ from market_prices import router as market_prices_router
 from scheme_updates import router as scheme_updates_router
 
 
-# --------------------------------------------------
 # 3. PATH CONFIGURATION
-# --------------------------------------------------
 
 BASE_DIR = Path(__file__).resolve().parent
 FRONTEND_DIST = BASE_DIR.parent / "frontend" / "dist"
 
 
-# --------------------------------------------------
 # 4. CREATE FASTAPI APPLICATION
-# --------------------------------------------------
 
 app = FastAPI(
     title="SmartKrishi API",
-    description="AI-Powered Agriculture System",
+    description="AI-Powered Agriculture and Farmer Assistance System",
     version="1.0.0"
 )
 
 
-# --------------------------------------------------
 # 5. CORS CONFIGURATION
-# --------------------------------------------------
 
 app.add_middleware(
     CORSMiddleware,
@@ -88,23 +83,17 @@ app.add_middleware(
 )
 
 
-# --------------------------------------------------
 # 6. CREATE DATABASE TABLES
-# --------------------------------------------------
 
 Base.metadata.create_all(bind=engine)
 
 
-# --------------------------------------------------
 # 7. AUTHENTICATION CONFIGURATION
-# --------------------------------------------------
 
 security = HTTPBearer()
 
 
-# --------------------------------------------------
 # 8. GET CURRENT LOGGED-IN FARMER
-# --------------------------------------------------
 
 def get_current_farmer(
     credentials: HTTPAuthorizationCredentials = Depends(security),
@@ -116,7 +105,6 @@ def get_current_farmer(
     payload = verify_access_token(token)
 
     if not isinstance(payload, dict):
-
         raise HTTPException(
             status_code=401,
             detail="Invalid or expired token"
@@ -128,7 +116,6 @@ def get_current_farmer(
         farmer_id = int(farmer_id)
 
     except (ValueError, TypeError):
-
         raise HTTPException(
             status_code=401,
             detail="Invalid authentication token"
@@ -139,7 +126,6 @@ def get_current_farmer(
     ).first()
 
     if farmer is None:
-
         raise HTTPException(
             status_code=401,
             detail="Farmer account not found"
@@ -148,9 +134,7 @@ def get_current_farmer(
     return farmer
 
 
-# --------------------------------------------------
 # 9. FARMER RESPONSE HELPER
-# --------------------------------------------------
 
 def farmer_details(farmer: Farmer):
 
@@ -163,10 +147,9 @@ def farmer_details(farmer: Farmer):
     }
 
 
-# --------------------------------------------------
 # 10. HOME ROUTE
-# --------------------------------------------------
 
+@app.get("/")
 @app.get("/api")
 @app.get("/api/")
 def home():
@@ -174,13 +157,12 @@ def home():
     return {
         "message": "Welcome to SmartKrishi API",
         "project": "SmartKrishi",
-        "version": "1.0.0"
+        "version": "1.0.0",
+        "status": "running"
     }
 
 
-# --------------------------------------------------
 # 11. HEALTH CHECK
-# --------------------------------------------------
 
 @app.get("/health")
 @app.get("/api/health")
@@ -192,16 +174,13 @@ def health_check():
     }
 
 
-# --------------------------------------------------
 # 12. DATABASE STATUS
-# --------------------------------------------------
 
 @app.get("/database-status")
 @app.get("/api/database-status")
 def database_status(db: Session = Depends(get_db)):
 
     try:
-
         db.execute(text("SELECT 1"))
 
         return {
@@ -210,16 +189,13 @@ def database_status(db: Session = Depends(get_db)):
         }
 
     except Exception:
-
         raise HTTPException(
             status_code=500,
             detail="Database connection failed"
         )
 
 
-# --------------------------------------------------
 # 13. FARMER REGISTRATION
-# --------------------------------------------------
 
 @app.post("/api/register")
 @app.post("/register")
@@ -235,7 +211,6 @@ def register_farmer(
     ).first()
 
     if existing_farmer:
-
         raise HTTPException(
             status_code=400,
             detail="Email is already registered"
@@ -252,13 +227,11 @@ def register_farmer(
     )
 
     try:
-
         db.add(new_farmer)
         db.commit()
         db.refresh(new_farmer)
 
     except Exception:
-
         db.rollback()
 
         raise HTTPException(
@@ -272,9 +245,7 @@ def register_farmer(
     }
 
 
-# --------------------------------------------------
 # 14. FARMER LOGIN
-# --------------------------------------------------
 
 @app.post("/api/login")
 @app.post("/login")
@@ -290,7 +261,6 @@ def login_farmer(
     ).first()
 
     if farmer is None:
-
         raise HTTPException(
             status_code=401,
             detail="Invalid email or password"
@@ -302,7 +272,6 @@ def login_farmer(
     )
 
     if not password_correct:
-
         raise HTTPException(
             status_code=401,
             detail="Invalid email or password"
@@ -322,9 +291,7 @@ def login_farmer(
     }
 
 
-# --------------------------------------------------
 # 15. GET FARMER PROFILE
-# --------------------------------------------------
 
 @app.get("/api/me")
 @app.get("/me")
@@ -335,9 +302,7 @@ def get_my_profile(
     return farmer_details(farmer)
 
 
-# --------------------------------------------------
 # 16. UPDATE FARMER PROFILE
-# --------------------------------------------------
 
 @app.put("/api/profile")
 @app.put("/profile")
@@ -357,12 +322,10 @@ def update_profile(
         farmer.preferred_language = data.preferred_language
 
     try:
-
         db.commit()
         db.refresh(farmer)
 
     except Exception:
-
         db.rollback()
 
         raise HTTPException(
@@ -376,9 +339,7 @@ def update_profile(
     }
 
 
-# --------------------------------------------------
 # 17. FARMER LOGOUT
-# --------------------------------------------------
 
 @app.post("/api/logout")
 @app.post("/logout")
@@ -392,9 +353,7 @@ def logout_farmer(
     }
 
 
-# --------------------------------------------------
 # 18. REGISTER FEATURE ROUTERS
-# --------------------------------------------------
 
 app.include_router(
     soil_analysis_router,
@@ -412,9 +371,7 @@ app.include_router(
 )
 
 
-# --------------------------------------------------
-# 19. SERVE REACT FRONTEND
-# --------------------------------------------------
+# 19. SERVE REACT FRONTEND IF AVAILABLE
 
 if FRONTEND_DIST.exists():
 
@@ -431,7 +388,6 @@ if FRONTEND_DIST.exists():
     @app.get("/{full_path:path}")
     async def serve_frontend(full_path: str):
 
-        # Do not return React HTML for unknown API requests.
         if full_path.startswith("api/") or full_path == "api":
             raise HTTPException(
                 status_code=404,
@@ -441,13 +397,11 @@ if FRONTEND_DIST.exists():
         requested_file = FRONTEND_DIST / full_path
 
         if requested_file.is_file():
-
             return FileResponse(requested_file)
 
         index_file = FRONTEND_DIST / "index.html"
 
         if index_file.exists():
-
             return FileResponse(index_file)
 
         raise HTTPException(
@@ -456,9 +410,7 @@ if FRONTEND_DIST.exists():
         )
 
 
-# --------------------------------------------------
 # 20. STARTUP MESSAGE
-# --------------------------------------------------
 
 @app.on_event("startup")
 def startup_event():
