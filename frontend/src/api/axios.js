@@ -2,7 +2,7 @@
 import axios from "axios";
 
 const API = axios.create({
-  baseURL: "/api",
+  baseURL: "https://smartkrishi-production-89bd9189.up.railway.app/api",
   timeout: 90000,
   headers: {
     "Content-Type": "application/json"
